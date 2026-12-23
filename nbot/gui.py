@@ -13,7 +13,7 @@ from nbot.engine import Engine
 from nbot.main import log_line
 from nbot.ptt import PushToTalk
 from nbot.speech import Microphone, Speaker
-from nbot.sprites import flipped, load_sprite
+from nbot.sprites import flipped, load_sprite, load_walk_cycle
 
 TRANSPARENT = "#ff00ff"
 
@@ -40,8 +40,8 @@ class NBotGUI:
         self.screen_w = self.root.winfo_screenwidth()
         self.screen_h = self.root.winfo_screenheight()
         self.frames = self._load_frames()
-        sample = self.frames["idle"]
-        self.bot_w, self.bot_h = sample.width(), sample.height()
+        self.bot_w = max(frame.width() for frame in self.frames.values())
+        self.bot_h = max(frame.height() for frame in self.frames.values())
         self.win_w = max(self.bot_w + 36, 280)
         self.win_h = self.bot_h + 96
 
@@ -240,8 +240,9 @@ class NBotGUI:
         if now < self.blink_until:
             return "blink"
         if walking:
-            step = "walk_a" if (self.tick // 7) % 2 == 0 else "walk_b"
-            return step if self.direction > 0 else f"{step}_left"
+            step = (self.tick // 5) % 4
+            name = f"walk_{step}"
+            return name if self.direction > 0 else f"{name}_left"
         return "idle"
 
     def _on_press(self, event) -> None:
@@ -273,17 +274,15 @@ class NBotGUI:
         idle = load_sprite("idle.jpg")
         talk = load_sprite("talk.jpg")
         blink = load_sprite("blink.jpg")
-        walk_a = load_sprite("walk_a.jpg")
-        walk_b = load_sprite("walk_b.jpg")
+        walk_cycle = load_walk_cycle()
         images = {
             "idle": idle,
             "talk": talk,
             "blink": blink,
-            "walk_a": walk_a,
-            "walk_b": walk_b,
-            "walk_a_left": flipped(walk_a),
-            "walk_b_left": flipped(walk_b),
         }
+        for index, frame in enumerate(walk_cycle):
+            images[f"walk_{index}"] = frame
+            images[f"walk_{index}_left"] = flipped(frame)
         return {name: ImageTk.PhotoImage(_on_magenta(image)) for name, image in images.items()}
 
 

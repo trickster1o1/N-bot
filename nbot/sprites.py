@@ -64,3 +64,40 @@ def crop_to_character(image: Image.Image, pad: int = 8) -> Image.Image:
 
 def flipped(image: Image.Image) -> Image.Image:
     return ImageOps.mirror(image)
+
+
+def opposite_stride(image: Image.Image) -> Image.Image:
+    """Swap the stride by mirroring the legs and lower arms."""
+    rgba = image.convert("RGBA")
+    width, height = rgba.size
+    hip = int(height * 0.62)
+    upper = rgba.crop((0, 0, width, hip))
+    legs = ImageOps.mirror(rgba.crop((0, hip, width, height)))
+    out = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    out.paste(upper, (0, 0), upper)
+    out.paste(legs, (0, hip), legs)
+    return out
+
+
+def fit_on_canvas(image: Image.Image, size: tuple[int, int]) -> Image.Image:
+    canvas = Image.new("RGBA", size, (0, 0, 0, 0))
+    x = (size[0] - image.width) // 2
+    y = size[1] - image.height
+    canvas.paste(image, (x, y), image)
+    return canvas
+
+
+def load_walk_cycle() -> list[Image.Image]:
+    stride = load_sprite("walk_1.jpg")
+    passing = load_sprite("walk_2.jpg")
+    opposite = opposite_stride(stride)
+    recover = load_sprite("walk_4.jpg")
+    width = max(stride.width, passing.width, opposite.width, recover.width)
+    height = max(stride.height, passing.height, opposite.height, recover.height)
+    size = (width, height)
+    return [
+        fit_on_canvas(stride, size),
+        fit_on_canvas(passing, size),
+        fit_on_canvas(opposite, size),
+        fit_on_canvas(recover, size),
+    ]
