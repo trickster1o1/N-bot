@@ -11,42 +11,81 @@ SPRITE_HEIGHT = 230
 
 def load_sprite(name: str, height: int = SPRITE_HEIGHT) -> Image.Image:
     image = Image.open(SPRITE_DIR / name).convert("RGBA")
-    image = remove_background(image)
-    image = crop_to_character(image)
     ratio = height / image.height
     size = (max(1, int(image.width * ratio)), height)
-    return image.resize(size, Image.Resampling.LANCZOS)
+    image = image.resize(size, Image.Resampling.LANCZOS)
+    image = remove_background(image)
+    image = defringe(image)
+    return crop_to_character(image)
 
 
-def remove_background(image: Image.Image, tolerance: float = 72.0) -> Image.Image:
+def remove_background(image: Image.Image, tolerance: float = 42.0) -> Image.Image:
     arr = np.array(image)
     corners = np.stack(
         [arr[0, 0, :3], arr[0, -1, :3], arr[-1, 0, :3], arr[-1, -1, :3]]
     ).astype("float32")
     key = np.median(corners, axis=0)
     dist = np.linalg.norm(arr[:, :, :3].astype("float32") - key, axis=2)
-    alpha = np.clip((dist - tolerance) * 10.0, 0, 255).astype("uint8")
     red = arr[:, :, 0].astype("int16")
     green = arr[:, :, 1].astype("int16")
     blue = arr[:, :, 2].astype("int16")
     magenta = (red > 145) & (blue > 95) & (green < 110) & (red > green + 45) & (blue > green + 15)
-    alpha = np.where(magenta, 0, alpha).astype("uint8")
-    alpha = _erode_alpha(alpha)
-    alpha = np.where(alpha >= 128, 255, 0).astype("uint8")
+    # Only backdrop connected to the edge is removed. Similar interior colors stay solid.
+    candidate = (dist < tolerance) | magenta
+    background = _flood_from_edges(candidate)
+    background |= dist < 28.0
+    alpha = np.where(background, 0, 255).astype("uint8")
+    alpha = _fill_interior_holes(alpha)
     arr[:, :, 3] = alpha
     return Image.fromarray(arr, "RGBA")
 
 
-def _erode_alpha(alpha: np.ndarray) -> np.ndarray:
-    padded = np.pad(alpha, 1, mode="edge")
-    neighbors = [
-        padded[1:-1, 1:-1],
-        padded[:-2, 1:-1],
-        padded[2:, 1:-1],
-        padded[1:-1, :-2],
-        padded[1:-1, 2:],
-    ]
-    return np.minimum.reduce(neighbors)
+def _flood_from_edges(mask: np.ndarray) -> np.ndarray:
+    height, width = mask.shape
+    reached = np.zeros_like(mask, dtype=bool)
+    stack: list[tuple[int, int]] = []
+    for x in range(width):
+        if mask[0, x]:
+            stack.append((0, x))
+        if mask[height - 1, x]:
+            stack.append((height - 1, x))
+    for y in range(height):
+        if mask[y, 0]:
+            stack.append((y, 0))
+        if mask[y, width - 1]:
+            stack.append((y, width - 1))
+    while stack:
+        y, x = stack.pop()
+        if y < 0 or y >= height or x < 0 or x >= width or reached[y, x] or not mask[y, x]:
+            continue
+        reached[y, x] = True
+        stack.extend(((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)))
+    return reached
+
+
+def _fill_interior_holes(alpha: np.ndarray) -> np.ndarray:
+    transparent = alpha == 0
+    exterior = _flood_from_edges(transparent)
+    filled = alpha.copy()
+    filled[transparent & ~exterior] = 255
+    return filled
+
+
+def defringe(image: Image.Image) -> Image.Image:
+    arr = np.array(image)
+    alpha = arr[:, :, 3]
+    transparent = alpha == 0
+    near_edge = transparent.copy()
+    near_edge[1:, :] |= transparent[:-1, :]
+    near_edge[:-1, :] |= transparent[1:, :]
+    near_edge[:, 1:] |= transparent[:, :-1]
+    near_edge[:, :-1] |= transparent[:, 1:]
+    red = arr[:, :, 0].astype("int16")
+    green = arr[:, :, 1].astype("int16")
+    blue = arr[:, :, 2].astype("int16")
+    pinkish = (red > green + 25) & (blue > green + 10) & (red > 120)
+    arr[:, :, 3] = np.where(near_edge & pinkish, 0, alpha)
+    return Image.fromarray(arr, "RGBA")
 
 
 def crop_to_character(image: Image.Image, pad: int = 8) -> Image.Image:
@@ -66,19 +105,6 @@ def flipped(image: Image.Image) -> Image.Image:
     return ImageOps.mirror(image)
 
 
-def opposite_stride(image: Image.Image) -> Image.Image:
-    """Swap the stride by mirroring the legs and lower arms."""
-    rgba = image.convert("RGBA")
-    width, height = rgba.size
-    hip = int(height * 0.62)
-    upper = rgba.crop((0, 0, width, hip))
-    legs = ImageOps.mirror(rgba.crop((0, hip, width, height)))
-    out = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    out.paste(upper, (0, 0), upper)
-    out.paste(legs, (0, hip), legs)
-    return out
-
-
 def fit_on_canvas(image: Image.Image, size: tuple[int, int]) -> Image.Image:
     canvas = Image.new("RGBA", size, (0, 0, 0, 0))
     x = (size[0] - image.width) // 2
@@ -90,14 +116,13 @@ def fit_on_canvas(image: Image.Image, size: tuple[int, int]) -> Image.Image:
 def load_walk_cycle() -> list[Image.Image]:
     stride = load_sprite("walk_1.jpg")
     passing = load_sprite("walk_2.jpg")
-    opposite = opposite_stride(stride)
     recover = load_sprite("walk_4.jpg")
-    width = max(stride.width, passing.width, opposite.width, recover.width)
-    height = max(stride.height, passing.height, opposite.height, recover.height)
+    width = max(stride.width, passing.width, recover.width)
+    height = max(stride.height, passing.height, recover.height)
     size = (width, height)
     return [
         fit_on_canvas(stride, size),
         fit_on_canvas(passing, size),
-        fit_on_canvas(opposite, size),
         fit_on_canvas(recover, size),
+        fit_on_canvas(passing, size),
     ]

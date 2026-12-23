@@ -9,7 +9,10 @@ CHANNELS = 1
 MAX_RECORD_SECONDS = 15
 MIN_RECORD_SECONDS = 0.35
 LANGUAGE = "en-US"
-SPEECH_RATE = 185
+SPEECH_RATE = 195
+KID_VOICE = "en-US-AnaNeural"
+KID_VOICE_RATE = "+8%"
+KID_VOICE_PITCH = "+12Hz"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 LOG_DIR = ROOT_DIR / "logs"

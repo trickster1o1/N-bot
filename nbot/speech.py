@@ -1,15 +1,33 @@
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 import warnings
 from ctypes import POINTER, cast
 
+import miniaudio
 import numpy as np
 import pyttsx3
 import sounddevice as sd
 import speech_recognition as sr
 
-from nbot.config import CHANNELS, LANGUAGE, MAX_RECORD_SECONDS, MIN_RECORD_SECONDS, SAMPLE_RATE, SPEECH_RATE
+from nbot.config import (
+    CHANNELS,
+    KID_VOICE,
+    KID_VOICE_PITCH,
+    KID_VOICE_RATE,
+    LANGUAGE,
+    MAX_RECORD_SECONDS,
+    MIN_RECORD_SECONDS,
+    SAMPLE_RATE,
+    SPEECH_RATE,
+)
+
+try:
+    import edge_tts
+except Exception:
+    edge_tts = None
 
 SKIP_DEVICE_WORDS = (
     "mapper",
@@ -24,6 +42,12 @@ SKIP_DEVICE_WORDS = (
 class Speaker:
     def __init__(self) -> None:
         self.enabled = True
+        self._say_lock = threading.Lock()
+        self._playback_ready = threading.Event()
+        self._loop = asyncio.new_event_loop()
+        self._loop_thread = threading.Thread(target=self._run_loop, daemon=True)
+        self._loop_thread.start()
+        threading.Thread(target=self._warm_playback, daemon=True).start()
         try:
             engine = pyttsx3.init()
             engine.setProperty("rate", SPEECH_RATE)
@@ -31,19 +55,178 @@ class Speaker:
         except Exception:
             self.enabled = False
 
-    def say(self, text: str) -> None:
+    def _warm_playback(self) -> None:
+        try:
+            silence = np.zeros(2400, dtype=np.int16)
+
+            def frames():
+                needed = yield b""
+                position = 0
+                while position < silence.size:
+                    request = needed or 1024
+                    chunk = silence[position : position + request]
+                    position += chunk.size
+                    needed = yield chunk
+
+            device = miniaudio.PlaybackDevice(
+                output_format=miniaudio.SampleFormat.SIGNED16,
+                nchannels=1,
+                sample_rate=24000,
+                buffersize_msec=80,
+            )
+            generator = frames()
+            next(generator)
+            device.start(generator)
+            time.sleep(0.12)
+            device.close()
+        except Exception:
+            pass
+        finally:
+            self._playback_ready.set()
+
+    def _run_loop(self) -> None:
+        asyncio.set_event_loop(self._loop)
+        self._loop.run_forever()
+
+    def say(self, text: str, on_start=None) -> None:
         print(f"N-Bot: {text}")
         if not self.enabled:
             return
+        with self._say_lock:
+            self._playback_ready.wait(timeout=3)
+            if self._say_kid_voice(text, on_start):
+                return
+            try:
+                if on_start:
+                    on_start()
+                engine = pyttsx3.init()
+                engine.setProperty("rate", SPEECH_RATE)
+                self._use_young_voice(engine)
+                engine.say(text)
+                engine.runAndWait()
+                engine.stop()
+            except Exception as exc:
+                print(f"(speech output unavailable: {exc})")
+                self.enabled = False
+
+    def _say_kid_voice(self, text: str, on_start=None) -> bool:
+        if edge_tts is None:
+            return False
+        started = {"value": False}
+
+        def mark_started() -> None:
+            started["value"] = True
+            if on_start:
+                on_start()
+
         try:
-            engine = pyttsx3.init()
-            engine.setProperty("rate", SPEECH_RATE)
-            engine.say(text)
-            engine.runAndWait()
-            engine.stop()
+            future = asyncio.run_coroutine_threadsafe(
+                self._stream_kid_voice(edge_tts, text, mark_started),
+                self._loop,
+            )
+            future.result(timeout=60)
+            return True
         except Exception as exc:
-            print(f"(speech output unavailable: {exc})")
-            self.enabled = False
+            print(f"(kid voice unavailable: {exc})")
+            return started["value"]
+
+    async def _stream_kid_voice(self, edge_tts_module, text: str, on_start) -> None:
+        communicate = edge_tts_module.Communicate(
+            text,
+            KID_VOICE,
+            rate=KID_VOICE_RATE,
+            pitch=KID_VOICE_PITCH,
+        )
+        mp3 = bytearray()
+        pcm = np.zeros(0, dtype=np.int16)
+        sample_rate = 24000
+        channels = 1
+        lock = threading.Lock()
+        download_done = False
+        device: miniaudio.PlaybackDevice | None = None
+
+        def decode_available() -> None:
+            nonlocal pcm, sample_rate, channels
+            if len(mp3) < 200:
+                return
+            try:
+                decoded = miniaudio.mp3_read_s16(bytes(mp3))
+            except Exception:
+                return
+            samples = np.array(decoded.samples, dtype=np.int16)
+            with lock:
+                if samples.size > pcm.size:
+                    pcm = samples
+                    sample_rate = decoded.sample_rate
+                    channels = decoded.nchannels
+
+        def start_playback() -> miniaudio.PlaybackDevice:
+            def frames():
+                needed = yield b""
+                position = 0
+                while True:
+                    request = needed or 1024
+                    with lock:
+                        available = pcm.size - position
+                        finished = download_done
+                        rate_channels = channels
+                        if available > 0:
+                            take = min(request, available // rate_channels)
+                            chunk = pcm[position : position + take * rate_channels].copy()
+                            position += chunk.size
+                        else:
+                            chunk = None
+                    if chunk is None:
+                        if finished:
+                            break
+                        needed = yield np.zeros(request * rate_channels, dtype=np.int16)
+                        continue
+                    if chunk.size < request * rate_channels:
+                        padded = np.zeros(request * rate_channels, dtype=np.int16)
+                        padded[: chunk.size] = chunk
+                        needed = yield padded
+                        continue
+                    needed = yield chunk
+
+            playback = miniaudio.PlaybackDevice(
+                output_format=miniaudio.SampleFormat.SIGNED16,
+                nchannels=channels,
+                sample_rate=sample_rate,
+                buffersize_msec=80,
+            )
+            generator = frames()
+            next(generator)
+            playback.start(generator)
+            on_start()
+            return playback
+
+        try:
+            async for chunk in communicate.stream():
+                if chunk["type"] != "audio":
+                    continue
+                mp3.extend(chunk["data"])
+                decode_available()
+                if device is None and pcm.size >= int(sample_rate * 0.18):
+                    device = start_playback()
+            download_done = True
+            decode_available()
+            if pcm.size == 0:
+                raise RuntimeError("Kid voice returned no audio.")
+            if device is None:
+                device = start_playback()
+            while device.running:
+                await asyncio.sleep(0.02)
+        finally:
+            download_done = True
+            if device is not None:
+                device.close()
+
+    def _use_young_voice(self, engine) -> None:
+        for voice in engine.getProperty("voices"):
+            name = f"{voice.name} {voice.id}".lower()
+            if "zira" in name:
+                engine.setProperty("voice", voice.id)
+                break
 
 
 class Microphone:

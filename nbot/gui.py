@@ -6,6 +6,7 @@ import time
 import tkinter as tk
 from tkinter import simpledialog
 
+import numpy as np
 from PIL import Image, ImageTk
 
 from nbot.config import APP_NAME
@@ -185,14 +186,16 @@ class NBotGUI:
 
     def _speak_reply(self, reply: str) -> None:
         self.set_bubble(reply)
-        self.talking = True
         try:
-            self.speaker.say(reply)
+            self.speaker.say(reply, on_start=self._start_talking)
         except Exception:
             pass
         self.talking = False
         self.busy = False
         self.paused_until = time.time() + 1.2
+
+    def _start_talking(self) -> None:
+        self.talking = True
 
     def _animate(self) -> None:
         if not self.engine.running:
@@ -289,7 +292,11 @@ class NBotGUI:
 def _on_magenta(image: Image.Image) -> Image.Image:
     canvas = Image.new("RGBA", image.size, (255, 0, 255, 255))
     canvas.alpha_composite(image)
-    return canvas.convert("RGB")
+    rgb = np.array(canvas.convert("RGB"))
+    # Force leftover fringe to the window key color so no pink halo remains.
+    key = (rgb[:, :, 0] > 220) & (rgb[:, :, 2] > 220) & (rgb[:, :, 1] < 80)
+    rgb[key] = (255, 0, 255)
+    return Image.fromarray(rgb, "RGB")
 
 
 def run_gui(mic_index: int | None = None, speak: bool = True) -> int:
