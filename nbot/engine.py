@@ -10,16 +10,17 @@ from nbot.actions.system import (
     read_clipboard,
     run_shell_command,
 )
-from nbot.parser import Command, parse
+from nbot.nlu import understand
+from nbot.parser import Command
 
 
-HELP_TEXT = """N-Bot commands:
-  Apps: open chrome | close notepad | open downloads | open youtube
-  Windows: switch to chrome | minimize | maximize | close this window | list windows
-  Input: type hello | press enter | copy | paste | click | scroll down
-  System: volume up | set volume to 40 | mute | screenshot | lock | sleep | shutdown
-  Other: search for weather | what time is it | system status | help | exit
-Hold F8 to speak. Destructive actions need a spoken confirm."""
+HELP_TEXT = """You can talk normally. Examples:
+  Can you open Chrome for me?
+  It's too loud, turn it down.
+  Search for weather today.
+  Minimize this window.
+  What time is it?
+Hold F8 or click me to talk. Destructive actions need confirm."""
 
 
 class Engine:
@@ -28,7 +29,7 @@ class Engine:
         self.running = True
 
     def handle_text(self, text: str) -> str:
-        command = parse(text)
+        command = understand(text)
         return self.handle(command)
 
     def handle(self, command: Command) -> str:
@@ -57,6 +58,8 @@ class Engine:
         intent = command.intent
         args = command.args
 
+        if intent == "chat":
+            return str(args.get("reply") or "Okay.")
         if intent == "help":
             return HELP_TEXT
         if intent == "exit_app":
@@ -64,7 +67,10 @@ class Engine:
             return "Goodbye."
         if intent == "unknown":
             heard = command.raw or "nothing"
-            return f"I heard '{heard}', but I do not know that command. Say help for examples."
+            return (
+                f"I heard '{heard}'. Try saying it another way, "
+                "like open Chrome, turn the volume down, or what time is it."
+            )
         if intent == "time":
             return now_time()
         if intent == "date":

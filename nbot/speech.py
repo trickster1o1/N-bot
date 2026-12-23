@@ -90,6 +90,47 @@ class Microphone:
         audio = np.concatenate(frames, axis=0)
         return resample_audio(audio, self.capture_rate, SAMPLE_RATE)
 
+    def record_utterance(self, max_seconds: float = 6.0, silence_seconds: float = 1.1) -> np.ndarray:
+        frames: list[np.ndarray] = []
+        heard_voice = False
+        silent_for = 0.0
+
+        def callback(indata, _frames, _time, status) -> None:
+            if status:
+                print(status)
+            frames.append(indata.copy())
+
+        with sd.InputStream(
+            samplerate=self.capture_rate,
+            channels=CHANNELS,
+            dtype="int16",
+            device=self.device,
+            callback=callback,
+        ):
+            started = time.monotonic()
+            last = started
+            while (time.monotonic() - started) < max_seconds:
+                sd.sleep(50)
+                now = time.monotonic()
+                dt = now - last
+                last = now
+                if not frames:
+                    continue
+                recent = frames[-1].astype("float32")
+                rms = float(np.sqrt(np.mean(recent ** 2)))
+                if rms > 400:
+                    heard_voice = True
+                    silent_for = 0.0
+                elif heard_voice:
+                    silent_for += dt
+                    if silent_for >= silence_seconds:
+                        break
+
+        if not frames:
+            return np.zeros((0, CHANNELS), dtype="int16")
+        audio = np.concatenate(frames, axis=0)
+        return resample_audio(audio, self.capture_rate, SAMPLE_RATE)
+
     def transcribe(self, audio: np.ndarray) -> str:
         if audio.size == 0:
             raise sr.WaitTimeoutError("No audio captured.")

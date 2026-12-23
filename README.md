@@ -1,84 +1,54 @@
 # N-Bot
 
-N-Bot is a local Windows assistant. You hold **F8**, speak a command, and it controls apps, windows, typing, volume, and other system actions on this PC.
+N-Bot is a Windows desktop assistant. A live animated character walks, blinks, and talks on screen, listens when you click it or hold **F8**, and can carry out everyday spoken requests.
 
 Speech recognition uses the internet. The assistant runs only while you start it.
 
 ## Setup
 
-Python 3.14 is already available on this machine as `py`.
-
 ```bat
 run.bat
 ```
 
-The first launch creates `.venv`, installs packages, and starts N-Bot.
+The first launch creates `.venv`, installs packages, and starts the GUI.
 
-Manual setup:
-
-```bat
-py -3.14 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe -m nbot
-```
-
-Allow microphone access if Windows asks. If the microphone is muted, N-Bot unmutes it at startup. If the wrong mic is chosen, run `--list-mics` and then `--mic` with that index.
+Allow microphone access if Windows asks. If the microphone is muted, N-Bot unmutes it at startup.
 
 ## How to use
 
-1. Start N-Bot.
-2. Hold **F8**.
-3. Speak a command.
-4. Release **F8**.
-
-You can also type a command in the console and press Enter.
+1. Start N-Bot. The character appears and walks along the bottom of the screen.
+2. Click the character, or hold **F8**.
+3. Speak naturally, for example `Can you open Chrome for me?`
+4. Drag the character to move it. Right-click for Talk, Type, Help, or Quit.
 
 Useful launch options:
 
 ```bat
+.venv\Scripts\python.exe -m nbot --cli
 .venv\Scripts\python.exe -m nbot --text
 .venv\Scripts\python.exe -m nbot --once "what time is it"
 .venv\Scripts\python.exe -m nbot --list-mics
-.venv\Scripts\python.exe -m nbot --mic 33
 .venv\Scripts\python.exe -m nbot --no-speak
 ```
 
-## Example commands
+## Example requests
 
-- `open chrome`
-- `open downloads`
-- `open youtube`
-- `close notepad`
-- `switch to chrome`
-- `minimize`
-- `maximize`
-- `close this window`
-- `list windows`
-- `type hello from nbot`
-- `press enter`
-- `copy` / `paste` / `undo` / `save`
-- `click` / `right click` / `scroll down`
-- `volume up` / `set volume to 40` / `mute`
-- `screenshot`
-- `search for weather today`
-- `what time is it`
-- `system status`
-- `lock`
-- `sleep` then `confirm`
-- `shutdown` then `confirm`
-- `cancel shutdown`
-- `help`
-- `exit`
+- `Can you open Chrome for me?`
+- `It's too loud, turn it down.`
+- `Search for weather today.`
+- `Minimize this window.`
+- `What time is it?`
+- `Take a screenshot.`
+- `Lock the computer.`
+- `Shut down` then `confirm`
 
-Shutdown, restart, sleep, sign-out, emptying the Recycle Bin, and `run command ...` wait for you to say **confirm**.
+Shutdown, restart, sleep, sign-out, emptying the Recycle Bin, and `run command ...` wait for **confirm**.
+
+If `GROQ_API_KEY` or `OPENAI_API_KEY` is set, N-Bot can use that model for harder phrasing. Without a key, it still understands common everyday requests.
 
 ## Safety
 
-- N-Bot only acts after you hold F8 or type a command.
+- N-Bot acts after you click it, hold F8, or type a request.
 - Destructive actions need a second confirmation.
-- Move the mouse to a screen corner to abort PyAutoGUI mouse and keyboard actions.
-- Commands are logged in `logs/nbot.log`.
-
-## Limits
-
-This first version matches spoken phrases to a command list. It does not freely operate every part of Windows the way a person would. If a phrase is missed, type it or say `help`.
+- Move the mouse to a screen corner to abort mouse and keyboard actions.
+- Requests are logged in `logs/nbot.log`.

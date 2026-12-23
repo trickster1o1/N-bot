@@ -18,11 +18,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list-mics", action="store_true", help="List microphone devices and exit.")
     parser.add_argument("--mic", type=int, help="Microphone device index from --list-mics.")
     parser.add_argument("--no-speak", action="store_true", help="Print replies without speaking them.")
+    parser.add_argument("--cli", action="store_true", help="Use the old console interface.")
     args = parser.parse_args(argv)
 
     if args.list_mics:
         print(Microphone.list_devices())
         return 0
+
+    if not args.cli and not args.text and not args.once:
+        from nbot.gui import run_gui
+
+        return run_gui(mic_index=args.mic, speak=not args.no_speak)
 
     engine = Engine()
     speaker = Speaker()

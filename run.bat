@@ -6,4 +6,8 @@ if not exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python.exe" -m pip install --upgrade pip
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 )
-".venv\Scripts\python.exe" -m nbot %*
+if "%~1"=="" (
+  start "" ".venv\Scripts\pythonw.exe" -m nbot
+) else (
+  ".venv\Scripts\python.exe" -m nbot %*
+)
